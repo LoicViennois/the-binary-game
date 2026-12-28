@@ -3,7 +3,7 @@ import { execSync } from 'node:child_process';
 import tailwindcss from '@tailwindcss/vite';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 function resolveCommitSha(): string {
@@ -19,6 +19,57 @@ function resolveCommitSha(): string {
 
 const iconSizes = [72, 96, 128, 144, 152, 192, 384, 512];
 
+// Drops the Umami page view of a reload made by an update (see
+// src/lib/auto-reload.ts), and only that one. Vercel Analytics may consume the
+// root attribute first, hence the second flag.
+const umamiBeforeSendScript = `
+(function () {
+  var skippedAutoReload = false;
+  window.umamiBeforeSend = function (type, payload) {
+    if (!skippedAutoReload && type === 'event' && !payload.name &&
+        (document.documentElement.dataset.autoReload !== undefined ||
+          window.__wasAutoReload)) {
+      skippedAutoReload = true;
+      return false;
+    }
+    return payload;
+  };
+})();
+`;
+
+/** Adds the Umami tracker to Vercel production builds only. */
+function umami(): Plugin {
+  return {
+    name: 'umami',
+    apply: 'build',
+    transformIndexHtml() {
+      if (process.env.VERCEL_ENV !== 'production') {
+        return [];
+      }
+      return [
+        {
+          tag: 'script',
+          children: umamiBeforeSendScript,
+          injectTo: 'head',
+        },
+        {
+          tag: 'script',
+          attrs: {
+            defer: true,
+            src: 'https://track.loicviennois.com/script.js',
+            'data-website-id': 'f38a02d2-cdfc-4a4d-aed9-3205d8b8e793',
+            'data-domains': 'binary.loicviennois.com',
+            'data-performance': 'true',
+            'data-do-not-track': 'true',
+            'data-before-send': 'umamiBeforeSend',
+          },
+          injectTo: 'head',
+        },
+      ];
+    },
+  };
+}
+
 export default defineConfig({
   define: {
     __COMMIT_SHA__: JSON.stringify(resolveCommitSha()),
@@ -28,6 +79,7 @@ export default defineConfig({
     tanstackRouter({ target: 'react', autoCodeSplitting: true }),
     react(),
     tailwindcss(),
+    umami(),
     VitePWA({
       // Registered from src/lib/update.ts, which activates an update once the
       // page is hidden rather than on the spot.
