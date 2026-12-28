@@ -4,9 +4,17 @@ import type { BeforeSendEvent } from '@vercel/analytics/react';
  * Set in sessionStorage right before an update reloads the page by itself, so
  * that the reload is not counted as a visit. The inline script of index.html
  * turns it into the `data-auto-reload` attribute of the root element before
- * any analytics run, and skipAutoReloadPageView below drops the Vercel one.
+ * any analytics run. skipAutoReloadPageView below drops the Vercel page view,
+ * and the inline script added by vite.config.ts drops the Umami one.
  */
 const AUTO_RELOAD_KEY = 'tb_auto_reload';
+
+declare global {
+  interface Window {
+    /** Keeps the flag readable by Umami once the attribute is consumed. */
+    __wasAutoReload?: boolean;
+  }
+}
 
 export function markAutoReload(): void {
   try {
@@ -24,6 +32,7 @@ export function skipAutoReloadPageView(
   if (event.type !== 'pageview' || root.dataset.autoReload === undefined) {
     return event;
   }
+  window.__wasAutoReload = true;
   delete root.dataset.autoReload;
   return null;
 }
